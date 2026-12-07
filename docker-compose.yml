@@ -1,0 +1,60 @@
+x-couchbase: &couchbase
+  COUCHBASE_URL: couchbase://couchbase
+  COUCHBASE_USER: yerel
+  COUCHBASE_PASSWORD: yerel-parola
+  COUCHBASE_BUCKET: icerik
+
+services:
+  api:
+    build: .
+    ports: ["8081:8081"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/healthz"]
+      interval: 2s
+      retries: 60
+    environment: *couchbase
+    depends_on:
+      init: { condition: service_completed_successfully }
+
+  couchbase:
+    image: couchbase:community-7.6.2
+    ports: ["127.0.0.1:8091-8096:8091-8096"] # yönetim ekranı: http://localhost:8091
+
+  init:
+    image: couchbase:community-7.6.2
+    entrypoint: /couchbase-init.sh
+    volumes: ["./couchbase-init.sh:/couchbase-init.sh:ro"]
+    environment: { CB_USER: yerel, CB_PASSWORD: yerel-parola }
+    depends_on: [couchbase]
+
+  # docker compose run --rm test
+  test:
+    image: golang:1.24-alpine
+    profiles: [test]
+    working_dir: /src
+    volumes: [".:/src", "gomod:/go/pkg/mod", "gobuild:/root/.cache/go-build"]
+    environment: { <<: *couchbase, CGO_ENABLED: "0" }
+    command: go test -count=1 -v ./...
+    depends_on:
+      init: { condition: service_completed_successfully }
+
+  # docker compose run --rm newman
+  newman:
+    image: postman/newman:6-alpine
+    profiles: [test]
+    volumes: ["./postman:/etc/newman"]
+    command: run icerik.postman_collection.json --env-var baseUrl=http://api:8081
+    depends_on:
+      api: { condition: service_healthy }
+
+  # docker compose run --rm bench
+  bench:
+    build: .
+    profiles: [test]
+    command: bench
+    environment: *couchbase
+    depends_on: [api]
+
+volumes:
+  gomod:
+  gobuild:

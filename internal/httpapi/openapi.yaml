@@ -1,0 +1,152 @@
+openapi: 3.0.3
+info:
+  title: İçerik Deposu API
+  version: 1.0.0
+  description: Couchbase üzerinde içerik, yorum, tepki ve gündem servisi.
+servers:
+  - url: http://localhost:8081
+tags: [{ name: İçerik }, { name: Etkileşim }, { name: Keşif }]
+paths:
+  /v1/contents:
+    post:
+      tags: [İçerik]
+      summary: İçerik ya da taslak oluşturur
+      parameters: [{ $ref: '#/components/parameters/User' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, maxLength: 2000 }
+                tags: { type: array, maxItems: 10, items: { type: string } }
+                media: { type: array, maxItems: 4, items: { $ref: '#/components/schemas/Media' } }
+                draft: { type: boolean, description: Taslak 7 gün sonra kendiliğinden silinir }
+      responses:
+        '201': { $ref: '#/components/responses/Content' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/contents/{id}:
+    parameters: [{ $ref: '#/components/parameters/ID' }]
+    get:
+      tags: [İçerik]
+      summary: İçeriği ETag ile okur
+      parameters: [{ name: If-None-Match, in: header, schema: { type: string } }]
+      responses:
+        '200': { $ref: '#/components/responses/Content' }
+        '304': { description: Değişmedi }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [İçerik]
+      summary: Okunan sürüm hâlâ güncelse düzenler
+      parameters:
+        - $ref: '#/components/parameters/User'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              properties:
+                revision: { type: integer, minimum: 1, description: Okunan içeriğin sürümü }
+                text: { type: string }
+                tags: { type: array, items: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/Content' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /v1/contents/{id}/publish:
+    post:
+      tags: [İçerik]
+      summary: Taslağı yayınlar
+      parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/User' }]
+      responses:
+        '204': { description: Yayınlandı }
+        '403': { $ref: '#/components/responses/Error' }
+  /v1/contents/{id}/reaction:
+    put:
+      tags: [Etkileşim]
+      summary: Tepki verir ya da tepkiyi değiştirir
+      parameters: [{ $ref: '#/components/parameters/ID' }, { $ref: '#/components/parameters/User' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              properties: { kind: { type: string, enum: [like, support, celebrate] } }
+      responses:
+        '204': { description: Kaydedildi }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/contents/{id}/comments:
+    parameters: [{ $ref: '#/components/parameters/ID' }]
+    get:
+      tags: [Etkileşim]
+      summary: Yorumları eskiden yeniye listeler
+      parameters: [{ $ref: '#/components/parameters/Cursor' }]
+      responses: { '200': { description: Yorum sayfası } }
+    post:
+      tags: [Etkileşim]
+      summary: Yorum ekler
+      parameters: [{ $ref: '#/components/parameters/User' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [text], properties: { text: { type: string, maxLength: 500 } } }
+      responses:
+        '201': { description: Eklendi }
+        '404': { $ref: '#/components/responses/Error' }
+  /v1/tags/{tag}/contents:
+    get:
+      tags: [Keşif]
+      summary: Etiketteki içerikleri yeniden eskiye listeler
+      parameters:
+        - { name: tag, in: path, required: true, schema: { type: string } }
+        - $ref: '#/components/parameters/Cursor'
+      responses: { '200': { description: İçerik sayfası } }
+  /v1/trends:
+    get:
+      tags: [Keşif]
+      summary: Son saatlerin öne çıkan etiketleri
+      parameters: [{ name: hours, in: query, schema: { type: integer, minimum: 1, maximum: 168, default: 24 } }]
+      responses: { '200': { description: En çok 10 etiket } }
+components:
+  parameters:
+    User: { name: X-User, in: header, required: true, description: API geçidinin eklediği kullanıcı, schema: { type: string } }
+    ID: { name: id, in: path, required: true, schema: { type: string } }
+    Cursor: { name: cursor, in: query, description: Önceki yanıttaki next_cursor, schema: { type: string } }
+  responses:
+    Content:
+      description: İçerik
+      headers: { ETag: { description: Couchbase CAS değeri, schema: { type: string } } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Content' } } }
+    Error:
+      description: Hata
+      content: { application/json: { schema: { type: object, properties: { error: { type: string } } } } }
+  schemas:
+    Media:
+      type: object
+      required: [kind, url]
+      properties:
+        kind: { type: string, enum: [image, video, link] }
+        url: { type: string, format: uri }
+        alt: { type: string }
+        duration: { type: integer }
+    Content:
+      type: object
+      properties:
+        id: { type: string }
+        author: { type: string }
+        text: { type: string }
+        tags: { type: array, items: { type: string } }
+        media: { type: array, items: { $ref: '#/components/schemas/Media' } }
+        status: { type: string, enum: [draft, published] }
+        revision: { type: integer }
+        reactions: { type: object, additionalProperties: { type: integer } }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }

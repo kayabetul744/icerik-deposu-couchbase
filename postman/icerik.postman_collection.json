@@ -1,0 +1,560 @@
+{
+  "info": {
+    "name": "İçerik Deposu API",
+    "description": "Taslak, yayın, sürüm çakışması, tepki, yorum ve gündem akışı.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Taslaktan yayına",
+      "item": [
+        {
+          "name": "Taslak oluştur",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "ada"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/contents",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"İlk uçuş denemesi\",\n  \"tags\": [\n    \"#Havacılık\",\n    \"Robotik\"\n  ],\n  \"media\": [\n    {\n      \"kind\": \"image\",\n      \"url\": \"https://ornek.test/ucus.png\",\n      \"alt\": \"Uçuş anı\"\n    }\n  ],\n  \"draft\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"durum 201\", () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"id\", b.id);",
+                  "pm.test(\"etiketler düzenlendi\", () => pm.expect(b.tags).to.eql([\"havacılık\", \"robotik\"]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Başkası taslağı göremez",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "can"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/contents/{{id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"durum 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Yayınla",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "ada"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/contents/{{id}}/publish"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"durum 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Herkes okur",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "can"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/contents/{{id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"durum 200\", () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set(\"etag\", pm.response.headers.get(\"ETag\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Değişmediyse gövde gelmez",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "If-None-Match",
+                "value": "{{etag}}"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/contents/{{id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"durum 304\", () => pm.response.to.have.status(304));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Sürüm çakışması",
+      "item": [
+        {
+          "name": "Sürüm 1 düzenlenir",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "ada"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/contents/{{id}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"revision\": 1,\n  \"text\": \"İlk uçuş başarılı\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"durum 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"sürüm 2 oldu\", () => pm.expect(b.revision).to.eql(2));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Eski sekme reddedilir",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "ada"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/contents/{{id}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"revision\": 1,\n  \"text\": \"Eski metin\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"durum 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Yazarı olmayan düzenleyemez",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "can"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/contents/{{id}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"revision\": 2,\n  \"text\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"durum 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Etkileşim",
+      "item": [
+        {
+          "name": "Beğen",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "can"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/contents/{{id}}/reaction",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"like\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"durum 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tepkiyi değiştir",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "can"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/contents/{{id}}/reaction",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"celebrate\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"durum 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sayaçlar doğru",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "ada"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/contents/{{id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "pm.test(\"like 0, celebrate 1\", () => pm.expect(b.reactions).to.eql({ like: 0, celebrate: 1 }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Yorum yaz",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "can"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/contents/{{id}}/comments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"Tebrikler!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"durum 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Yorum hemen görünür",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v1/contents/{{id}}/comments"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"durum 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"tek yorum\", () => pm.expect(b.data).to.have.length(1));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Keşif ve hatalar",
+      "item": [
+        {
+          "name": "Etikete göre",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v1/tags/havacılık/contents"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"durum 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Gündem",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v1/trends?hours=24"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"durum 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"liste geldi\", () => pm.expect(b.data).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bilinmeyen tepki",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "can"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/contents/{{id}}/reaction",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"durum 422\", () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Kimliksiz yazma",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/contents",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"a\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"durum 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "id",
+      "value": ""
+    },
+    {
+      "key": "etag",
+      "value": ""
+    }
+  ]
+}
